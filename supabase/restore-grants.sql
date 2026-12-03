@@ -22,3 +22,7 @@ notify pgrst,'reload schema';
 -- Greenhouse RPC facade (the private implementation validates current roles).
 grant execute on function app_private.greenhouse_plants_list(),app_private.greenhouse_plant_save(jsonb),app_private.greenhouse_move(jsonb,uuid),app_private.greenhouse_cancel(uuid,text),app_private.greenhouse_history(jsonb),app_private.greenhouse_dashboard(jsonb) to authenticated;
 grant execute on function public.pd_greenhouse_plants(),public.pd_greenhouse_plant_save(jsonb),public.pd_greenhouse_move(jsonb,uuid),public.pd_greenhouse_cancel(uuid,text),public.pd_greenhouse_history(jsonb),public.pd_greenhouse_dashboard(jsonb) to authenticated;
+
+grant execute on function app_private.workbook_start(), app_private.workbook_page(uuid, integer),
+  app_private.workbook_complete(uuid), public.pd_workbook_start(), public.pd_workbook_page(uuid, integer),
+  public.pd_workbook_complete(uuid) to authenticated;

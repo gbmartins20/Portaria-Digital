@@ -34,7 +34,7 @@ export function duration(start:string|null,end:string|null){
  return `${days?`${days}d `:''}${hours?`${hours}h `:''}${minutes}min`;
 }
 export function csvCell(value:unknown){let s=String(value??'');if(/^[\s]*[=+\-@\t\r\n]/u.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
-export function recordStatus(r:Entry){return r.canceled_at?'Cancelado':r.exit_at?'Encerrado':r.legacy&&!r.legacy.open_at_import?'Saída a conferir':'Aberto';}
+export function recordStatus(r:Pick<Entry,'canceled_at'|'exit_at'|'legacy'>){return r.canceled_at?'Cancelado':r.exit_at?'Encerrado':r.legacy&&!r.legacy.open_at_import?'Saída a conferir':'Aberto';}
 export function recordEntry(r:Entry,seconds=false){if(r.entry_at)return dateTime(r.entry_at,seconds);const d=r.legacy?.visit_date;return [d?d.split('-').reverse().join('/'):'Data não informada',r.legacy?.entry_time||'entrada não informada'].join(' · ');}
 export function recordExit(r:Entry,seconds=false){return r.exit_at?dateTime(r.exit_at,seconds):r.canceled_at?'Cancelado':r.legacy&&!r.legacy.open_at_import?'Saída a conferir':'Em aberto';}
 export function recordDuration(r:Entry){return !r.exit_at&&r.legacy&&!r.legacy.open_at_import?'Não calculável':duration(r.entry_at,r.exit_at);}

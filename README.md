@@ -20,6 +20,7 @@ Não existe cadastro público. Recuperação de senha é feita pela administraç
 - Cadastros auxiliares, preenchimento assistido e preservação da empresa/condutor/cidade históricos.
 - Perfis de operador e administrador. Conta desativada perde acesso mesmo com token emitido anteriormente.
 - Correções com controle de versão, cancelamento com motivo, trilha de auditoria e CSV administrativo protegido contra fórmulas.
+- Em **Administração → Exportar planilha**, administradores podem baixar um Excel com todos os registros sincronizados da portaria e das estufas. A aba Resumo e os filtros destacam inclusões e alterações desde a exportação de referência.
 - Reenvios idempotentes e baixa concorrente sem substituir horário ou operador originais.
 - Entradas e saídas offline persistidas em IndexedDB por conta, fila com sincronização autenticada e idempotente, horários do aparelho auditados e shell PWA em service worker. Correções e administração exigem internet.
 - Lançamentos de contingência pela administração com horário ocorrido e justificativa.
