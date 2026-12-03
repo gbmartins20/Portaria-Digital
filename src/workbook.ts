@@ -7,10 +7,11 @@ type Change = 'new' | 'updated' | 'unchanged';
 type PortariaRecord = Pick<Entry, 'id' | 'module' | 'name' | 'sex' | 'age' | 'city_name' | 'phone' | 'plate' |
   'driver' | 'company_name' | 'vehicle_label' | 'type_name' | 'quantity' | 'location' | 'note' | 'entry_at' |
   'exit_at' | 'created_name' | 'closed_name' | 'canceled_at' | 'canceled_name' | 'cancel_reason' | 'companions' | 'legacy'>;
-type GreenhouseRecord = Omit<Movement, 'plant_id'> & {module: 'greenhouse'; canceled_name: string | null};
+type GreenhouseRecord = Omit<Movement, 'plant_id'> & {module: 'greenhouse'; canceled_name: string | null; created_at?: string};
 export type WorkbookRecord = (PortariaRecord | GreenhouseRecord) & {change: Change};
 export type WorkbookRun = {export_id: string; started_at: string; previous_at: string | null; total: number};
 export type WorkbookSummary = {total: number; added: number; updated: number};
+type WorkbookSheet = Sheet<Blob> & {companionRows?: ReadonlySet<number>};
 
 const titleStyle = {backgroundColor: '#2C3A2A', textColor: '#FFFFFF', fontWeight: 'bold', alignVertical: 'center'} as const;
 const subtitleStyle = {backgroundColor: '#E9EFE3', textColor: '#394B36', alignVertical: 'center'} as const;
@@ -64,15 +65,21 @@ function band(title: string, width: number, style: Omit<CellObject, 'value' | 't
   return [textCell(title, {...style, columnSpan: width})];
 }
 
-function tableSheet<T>(sheet: string, description: string, columns: Column<T>[], rows: T[]): Sheet<Blob> {
+function tableSheet<T>(sheet: string, description: string, columns: Column<T>[], rows: T[], isCompanion?: (row: T) => boolean): WorkbookSheet {
   if (rows.length > 1_048_572) throw new Error(`A aba ${sheet} ultrapassa o limite de linhas do Excel.`);
   const data: Row[] = [
     [], band(sheet, columns.length, {...titleStyle, fontSize: 14, height: 28}),
     band(description, columns.length, {...subtitleStyle, height: 23}),
     columns.map(column => textCell(column.label, headerStyle)),
   ];
+  const companionRows = new Set<number>();
   for (const [index, row] of rows.entries()) {
-    const backgroundColor = index % 2 ? '#F1F5ED' : '#FFFFFF';
+    let backgroundColor = index % 2 ? '#F1F5ED' : '#FFFFFF';
+    if (isCompanion) {
+      const companion = isCompanion(row);
+      if (companion) companionRows.add(data.length);
+      backgroundColor = companion ? '#FAFBF8' : '#E9EFE3';
+    }
     data.push(columns.map(column => {
       const value = column.value(row);
       const style = {backgroundColor, wrap: column.wrap, alignVertical: 'top'} as const;
@@ -80,7 +87,7 @@ function tableSheet<T>(sheet: string, description: string, columns: Column<T>[],
       return value == null ? style : {...style, value, format: column.format};
     }));
   }
-  return {sheet, columns: columns.map(({width}) => ({width})), data, stickyRowsCount: 4, showGridLines: false};
+  return {sheet, columns: columns.map(({width}) => ({width})), data, stickyRowsCount: 4, showGridLines: false, companionRows};
 }
 
 function portariaRow(record: PortariaRecord & {change: Change}) {
@@ -91,15 +98,25 @@ function portariaRow(record: PortariaRecord & {change: Change}) {
 }
 
 type PortariaRow = ReturnType<typeof portariaRow>;
+type VisitorRow = PortariaRow & {companion: Entry['companions'][number] | null; position: number};
+
+function compareEntry(left: PortariaRow, right: PortariaRow) {
+  const leftDay = left.entryDay?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  const rightDay = right.entryDay?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  return leftDay - rightDay || (left.entryTime ?? 1) - (right.entryTime ?? 1);
+}
 
 const entryColumns: Column<PortariaRow>[] = [
   {label: 'Data de entrada', width: 17, format: dateFormat, value: row => row.entryDay},
   {label: 'Hora de entrada', width: 17, format: clockFormat, value: row => row.entryTime},
 ];
 
-const endColumns: Column<PortariaRow>[] = [
+const statusColumns: Column<PortariaRow>[] = [
   {label: 'Situação', width: 19, value: ({record}) => recordStatus(record)},
   {label: 'Desde a última exportação', width: 23, value: ({record}) => changeNames[record.change]},
+];
+
+const detailColumns: Column<PortariaRow>[] = [
   {label: 'Data de saída', width: 16, format: dateFormat, value: row => row.exitDay},
   {label: 'Hora de saída', width: 16, format: clockFormat, value: row => row.exitTime},
   {label: 'Operador de entrada', width: 29, value: ({record}) => record.created_name},
@@ -112,18 +129,28 @@ const endColumns: Column<PortariaRow>[] = [
   {label: 'Aba do legado', width: 27, value: ({record}) => record.legacy?.sheet},
   {label: 'Linha do legado', width: 17, value: ({record}) => record.legacy?.row},
   {label: 'Pendências do legado', width: 51, wrap: true, value: ({record}) => record.legacy?.issues.join(' | ')},
-  {label: 'ID do registro', width: 40, value: ({record}) => record.id},
 ];
 
-const visitorColumns: Column<PortariaRow>[] = [
-  {label: 'Responsável', width: 33, value: ({record}) => record.name},
+const recordId: Column<PortariaRow> = {label: 'ID do registro', width: 40, value: ({record}) => record.id};
+
+function groupDetails(columns: Column<PortariaRow>[]): Column<VisitorRow>[] {
+  return columns.map(column => ({...column, value: row => row.companion ? null : column.value(row)}));
+}
+
+const visitorColumns: Column<VisitorRow>[] = [
+  ...entryColumns,
+  {label: 'Participante', width: 21, value: row => row.companion ? `Acompanhante ${row.position}` : 'Responsável'},
+  {label: 'Responsável do grupo', width: 33, value: ({record}) => record.name},
   {label: 'Cidade do grupo', width: 27, value: ({record}) => record.city_name},
-  {label: 'Sexo do responsável', width: 20, value: ({record}) => record.sex},
-  {label: 'Faixa etária', width: 16, value: ({record}) => record.age},
-  {label: 'Telefone', width: 22, value: ({record}) => record.phone},
-  {label: 'Placa', width: 14, value: ({record}) => record.plate},
-  {label: 'Acompanhantes registrados', width: 23, value: ({record}) => record.companions.length},
-  {label: 'Pessoas no grupo', width: 18, value: ({record}) => record.companions.length + 1},
+  {label: 'Sexo', width: 14, value: ({record, companion}) => (companion ?? record).sex},
+  {label: 'Faixa etária', width: 16, value: ({record, companion}) => (companion ?? record).age},
+  ...groupDetails([
+    {label: 'Telefone', width: 22, value: ({record}) => record.phone},
+    {label: 'Placa', width: 14, value: ({record}) => record.plate},
+    {label: 'Acompanhantes registrados', width: 23, value: ({record}) => record.companions.length},
+    {label: 'Pessoas no grupo', width: 18, value: ({record}) => record.companions.length + 1},
+  ]),
+  ...statusColumns, ...groupDetails(detailColumns), recordId,
 ];
 
 const vehicleColumns: Column<PortariaRow>[] = [
@@ -141,15 +168,6 @@ function loadColumns(disposal: boolean): Column<PortariaRow>[] {
     {label: disposal ? 'Origem da coleta' : 'Destino', width: 35, wrap: true, value: ({record}) => record.location},
   ];
 }
-
-type CompanionRow = Entry['companions'][number] & {entryDay: Date | null; id: string; order: number};
-const companionColumns: Column<CompanionRow>[] = [
-  {label: 'ID do registro de visita', width: 40, value: row => row.id},
-  {label: 'Data de entrada', width: 18, format: dateFormat, value: row => row.entryDay},
-  {label: 'Ordem no grupo', width: 17, value: row => row.order},
-  {label: 'Sexo', width: 14, value: row => row.sex},
-  {label: 'Faixa etária', width: 17, value: row => row.age},
-];
 
 const greenhouseColumns: Column<GreenhouseRecord & {change: Change}>[] = [
   {label: 'Data', width: 16, format: dateFormat, value: row => excelDate(row.day)},
@@ -169,7 +187,6 @@ const greenhouseColumns: Column<GreenhouseRecord & {change: Change}>[] = [
 ];
 
 const sections = {
-  visitor: {name: 'Visitantes', description: 'Uma linha por visita em grupo. Consulte a aba Acompanhantes pelo ID do registro.', columns: visitorColumns},
   disposal: {name: 'Descarte', description: 'Recebimento de resíduos e volume registrado em m³.', columns: loadColumns(true)},
   material: {name: 'Saída de Materiais', description: 'Retirada de materiais e volume registrado em m³.', columns: loadColumns(false)},
   service: {name: 'Pessoas a Serviço', description: 'Entradas e saídas de prestadores e veículos de serviço.', columns: vehicleColumns},
@@ -202,36 +219,44 @@ function summarySheet(run: Pick<WorkbookRun, 'started_at' | 'previous_at'> | nul
   return {sheet: 'Resumo', columns, data, showGridLines: false};
 }
 
-export function workbookSheets(run: Pick<WorkbookRun, 'started_at' | 'previous_at'> | null, records: WorkbookRecord[]) {
+export function workbookSheets(run: Pick<WorkbookRun, 'started_at' | 'previous_at'> | null, records: WorkbookRecord[]): WorkbookSheet[] {
   const rows = {visitor: [] as PortariaRow[], disposal: [] as PortariaRow[], material: [] as PortariaRow[], service: [] as PortariaRow[]};
   const greenhouse: (GreenhouseRecord & {change: Change})[] = [];
-  const companions: CompanionRow[] = [];
   for (const record of records) {
     if (record.module === 'greenhouse') {
       greenhouse.push(record);
       continue;
     }
-    const row = portariaRow(record);
-    rows[record.module].push(row);
-    if (record.module === 'visitor') record.companions.forEach((companion, index) => {
-      companions.push({...companion, entryDay: row.entryDay, id: record.id, order: index + 1});
-    });
+    rows[record.module].push(portariaRow(record));
   }
+  Object.values(rows).forEach(entries => entries.sort(compareEntry));
+  greenhouse.sort((left, right) => left.day.localeCompare(right.day) ||
+    (left.created_at ?? '').localeCompare(right.created_at ?? ''));
+
+  const visitors: VisitorRow[] = rows.visitor.flatMap(row => [
+    {...row, companion: null, position: 0},
+    ...row.record.companions.map((companion, index) => ({...row, companion, position: index + 1})),
+  ]);
   const counts = (name: string, items: {change: Change}[]) => ({
     name, total: items.length, added: items.filter(item => item.change === 'new').length,
     updated: items.filter(item => item.change === 'updated').length,
   });
-  const summaries = (Object.keys(sections) as (keyof typeof sections)[]).map(module =>
-    counts(sections[module].name, rows[module].map(row => row.record)),
-  );
-  summaries.push(counts('Estufas', greenhouse));
+  const modules = Object.keys(sections) as (keyof typeof sections)[];
+  const summaries = [
+    counts('Visitantes', rows.visitor.map(row => row.record)),
+    ...modules.map(module => counts(sections[module].name, rows[module].map(row => row.record))),
+    counts('Estufas', greenhouse),
+  ];
 
-  const portariaSheets = (Object.keys(sections) as (keyof typeof sections)[]).map(module => {
+  const portariaSheets = modules.map(module => {
     const section = sections[module];
-    return tableSheet(section.name, section.description, [...entryColumns, ...section.columns, ...endColumns], rows[module]);
+    return tableSheet(section.name, section.description,
+      [...entryColumns, ...section.columns, ...statusColumns, ...detailColumns, recordId], rows[module]);
   });
-  return [summarySheet(run, summaries, companions.length), ...portariaSheets,
-    tableSheet('Acompanhantes', 'Uma linha por acompanhante. Use o ID do registro para localizar a visita.', companionColumns, companions),
+  return [summarySheet(run, summaries, visitors.length - rows.visitor.length),
+    tableSheet('Visitantes', 'Os acompanhantes aparecem abaixo do responsável de cada grupo.',
+      visitorColumns, visitors, row => row.companion !== null),
+    ...portariaSheets,
     tableSheet('Estufas', 'Produção, chegadas, saídas e saldos iniciais registrados nas estufas.', greenhouseColumns, greenhouse),
   ];
 }
@@ -245,12 +270,23 @@ export function buildWorkbook(run: Pick<WorkbookRun, 'started_at' | 'previous_at
     fontFamily: 'Calibri', fontSize: 10,
     features: [{files: {transform: {
       'xl/worksheets/sheet{id}.xml': {
+        transformElementAttributes(tagName, attributes, index, _options, {sheetIndex}) {
+          if (tagName === 'row' && index !== undefined && sheets[sheetIndex].companionRows?.has(index)) {
+            return {...attributes, outlineLevel: 1};
+          }
+          return attributes;
+        },
         transform(xml, _options, {sheetIndex}) {
           if (sheetIndex === 0) return xml;
           const sheet = sheets[sheetIndex];
           const end = getCellAddress(sheet.data.length - 1, sheet.columns!.length - 1);
-          return insertElementMarkupAccordingToOrderOfSiblings(xml, `<autoFilter ref="A4:${end}"/>`,
+          const filtered = insertElementMarkupAccordingToOrderOfSiblings(xml, `<autoFilter ref="A4:${end}"/>`,
             worksheetElements, 'worksheet');
+          if (!sheet.companionRows?.size) return filtered;
+          const outlined = insertElementMarkupAccordingToOrderOfSiblings(filtered,
+            '<sheetPr><outlinePr summaryBelow="0"/></sheetPr>', worksheetElements, 'worksheet');
+          return insertElementMarkupAccordingToOrderOfSiblings(outlined,
+            '<sheetFormatPr defaultRowHeight="15" outlineLevelRow="1"/>', worksheetElements, 'worksheet');
         },
       },
       'xl/styles.xml': {

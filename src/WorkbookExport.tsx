@@ -79,7 +79,7 @@ export function WorkbookExport({online}: {online: boolean}) {
     </div>
     <ErrorNotice message={error}/>
     <section className="records-panel workbook-panel" aria-label="Planilha de movimentações" aria-busy={busy}>
-      <p>O arquivo inclui os registros sincronizados, com uma aba por módulo, uma aba de acompanhantes e um resumo de novos registros e alterações.</p>
+      <p>Os registros sincronizados aparecem do mais antigo ao mais recente. Na aba Visitantes, os acompanhantes ficam abaixo do responsável de cada grupo.</p>
       <button className="button" type="button" onClick={download} disabled={busy || !online}>
         <ArrowDownToLine size={18}/>{busy ? 'Preparando planilha…' : 'Baixar planilha atualizada'}
       </button>
